@@ -246,17 +246,17 @@ def export_dual_head_onnx(model, model_name: str, out_path: str):
     model = model.cpu().eval()
     w = Wrapper(model, model_name).cpu().eval()
     dummy = torch.randn(1, 3, 224, 224, dtype=torch.float32)
+    batch_dim = torch.export.Dim("batch_size", min=1, max=64)
     torch.onnx.export(
         w,
-        dummy,
+        (dummy,),
         out_path,
         export_params=True,
-        opset_version=17,
-        do_constant_folding=False,
+        opset_version=18,
         input_names=["input"],
         output_names=["logits", "feature_map"],
-        dynamic_axes={"input": {0: "batch_size"}, "logits": {0: "batch_size"}, "feature_map": {0: "batch_size"}},
-        dynamo=False,
+        dynamic_shapes={"x": {0: batch_dim}},
+        dynamo=True,
     )
     onnx.checker.check_model(onnx.load(out_path))
 
