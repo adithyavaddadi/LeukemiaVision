@@ -30,6 +30,7 @@ import onnxruntime as ort
 import pandas as pd
 import torch
 import torch.nn as nn
+from PIL import Image
 from scipy.optimize import minimize_scalar
 from sklearn.metrics import (
     accuracy_score,
@@ -282,15 +283,28 @@ def main():
     log(f"Device: {device}")
 
     splits_df = pd.read_csv(os.path.join(REPO_ROOT, "data", "splits.csv"))
+    splits_df["image_path"] = splits_df["image_path"].apply(
+        lambda p: p if os.path.isabs(p) else os.path.join(REPO_ROOT, p)
+    )
+
+    # Filter out any corrupted/unreadable BMP files (e.g., subject_49/subject_67)
+    def _is_valid_image(path: str) -> bool:
+        try:
+            with Image.open(path) as im:
+                im.verify()
+            return True
+        except Exception:
+            return False
+
+    valid_mask = splits_df["image_path"].apply(_is_valid_image)
+    n_bad = int((~valid_mask).sum())
+    if n_bad > 0:
+        log(f"Filtered out {n_bad} corrupted/unreadable images. Remaining valid: {int(valid_mask.sum())}")
+        splits_df = splits_df[valid_mask].reset_index(drop=True)
+
     train_df = splits_df[(splits_df["split"] == "dev") & (splits_df["fold"] != 0)].reset_index(drop=True)
     val_df = splits_df[(splits_df["split"] == "dev") & (splits_df["fold"] == 0)].reset_index(drop=True)
     test_df = splits_df[splits_df["split"] == "test"].reset_index(drop=True)
-
-    # Fix relative paths if run from another working directory
-    for df in (train_df, val_df, test_df):
-        df["image_path"] = df["image_path"].apply(
-            lambda p: p if os.path.isabs(p) else os.path.join(REPO_ROOT, p)
-        )
 
     assert set(train_df["subject_id"]).isdisjoint(set(test_df["subject_id"]))
     assert set(val_df["subject_id"]).isdisjoint(set(test_df["subject_id"]))
