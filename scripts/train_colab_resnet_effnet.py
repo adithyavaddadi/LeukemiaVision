@@ -239,6 +239,10 @@ def export_dual_head_onnx(model, model_name: str, out_path: str):
                 return logits, feat
             raise ValueError(f"Unsupported model: {self.name}")
 
+    for stale in (out_path, out_path + ".data"):
+        if os.path.exists(stale):
+            os.remove(stale)
+
     model = model.cpu().eval()
     w = Wrapper(model, model_name).cpu().eval()
     dummy = torch.randn(1, 3, 224, 224, dtype=torch.float32)
@@ -247,7 +251,7 @@ def export_dual_head_onnx(model, model_name: str, out_path: str):
         dummy,
         out_path,
         export_params=True,
-        opset_version=14,
+        opset_version=17,
         do_constant_folding=True,
         input_names=["input"],
         output_names=["logits", "feature_map"],
