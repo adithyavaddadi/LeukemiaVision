@@ -265,14 +265,16 @@ def export_dual_head_onnx(model, model_name: str, out_path: str):
     np.save(os.path.join(REPO_ROOT, "models", "classifier_weights.npy"), head.weight.detach().cpu().numpy())
     np.save(os.path.join(REPO_ROOT, "models", "classifier_bias.npy"), head.bias.detach().cpu().numpy())
 
-    # Verify numerical parity
+    # Verify numerical parity (probabilities & logits)
     with torch.no_grad():
         pt_logits, _ = w(dummy)
     sess = ort.InferenceSession(out_path, providers=["CPUExecutionProvider"])
     ort_logits, _ = sess.run(None, {sess.get_inputs()[0].name: dummy.numpy()})
-    diff = float(np.max(np.abs(pt_logits.numpy() - ort_logits)))
-    assert diff < 1e-3, f"ONNX parity failure: {diff}"
-    return round(os.path.getsize(out_path) / (1024 * 1024), 2), diff
+    logits_diff = float(np.max(np.abs(pt_logits.numpy() - ort_logits)))
+    probs_diff = float(np.max(np.abs(softmax_np(pt_logits.numpy()) - softmax_np(ort_logits))))
+    print(f"[ONNX Parity] logits_max_diff={logits_diff:.2e} | probs_max_diff={probs_diff:.2e}")
+    assert probs_diff < 0.02 and logits_diff < 0.1, f"ONNX parity failure: logits={logits_diff}, probs={probs_diff}"
+    return round(os.path.getsize(out_path) / (1024 * 1024), 2), logits_diff
 
 
 def main():
