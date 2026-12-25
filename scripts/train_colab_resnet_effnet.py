@@ -19,6 +19,7 @@ Outputs:
   - artifacts/colab_eval/results.json & train.log
 """
 
+import argparse
 import json
 import os
 import sys
@@ -238,8 +239,8 @@ def export_dual_head_onnx(model, model_name: str, out_path: str):
                 return logits, feat
             raise ValueError(f"Unsupported model: {self.name}")
 
-    model.eval()
-    w = Wrapper(model, model_name).eval()
+    model = model.cpu().eval()
+    w = Wrapper(model, model_name).cpu().eval()
     dummy = torch.randn(1, 3, 224, 224, dtype=torch.float32)
     torch.onnx.export(
         w,
@@ -271,6 +272,10 @@ def export_dual_head_onnx(model, model_name: str, out_path: str):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--from-checkpoints", action="store_true", help="Skip training and load saved fold0 checkpoints")
+    args = parser.parse_args()
+
     out_dir = os.path.join(REPO_ROOT, "artifacts", "colab_eval")
     os.makedirs(out_dir, exist_ok=True)
     log_lines = []
@@ -332,9 +337,17 @@ def main():
 
     candidates = {}
     for m_name in ["resnet50", "efficientnet_b0"]:
-        model, hist, best_val_auc = train_one_model(
-            m_name, train_loader, val_loader, class_weights, device, epochs=25, warmup_epochs=3, patience=7, log_fn=log
-        )
+        ckpt_path = os.path.join(REPO_ROOT, "checkpoints", f"{m_name}_fold0_best.pt")
+        if args.from_checkpoints and os.path.exists(ckpt_path):
+            log(f"\n=== Loading saved checkpoint: {ckpt_path} ===")
+            ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+            model = build_model(m_name, num_classes=2, pretrained=False, dropout=0.3)
+            model.load_state_dict(ckpt["model_state_dict"])
+            hist = ckpt.get("history", [])
+        else:
+            model, hist, _ = train_one_model(
+                m_name, train_loader, val_loader, class_weights, device, epochs=25, warmup_epochs=3, patience=7, log_fn=log
+            )
         va_logits, va_y = predict_loader(model.to(device), val_loader, device)
         T = fit_temperature(va_logits, va_y)
         va_probs_cal = softmax_np(va_logits / T)[:, 1]
