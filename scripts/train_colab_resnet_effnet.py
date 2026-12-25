@@ -252,7 +252,7 @@ def export_dual_head_onnx(model, model_name: str, out_path: str):
         out_path,
         export_params=True,
         opset_version=17,
-        do_constant_folding=True,
+        do_constant_folding=False,
         input_names=["input"],
         output_names=["logits", "feature_map"],
         dynamic_axes={"input": {0: "batch_size"}, "logits": {0: "batch_size"}, "feature_map": {0: "batch_size"}},
