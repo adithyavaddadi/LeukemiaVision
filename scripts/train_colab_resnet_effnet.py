@@ -126,14 +126,28 @@ def train_one_model(
     patience: int = 7,
     log_fn=print,
 ):
-    log_fn(f"\n=== Training {model_name} ({epochs} epochs: {warmup_epochs} warmup + fine-tuning) ===")
+    is_scratch = model_name == "baseline_cnn"
+    use_warmup = (not is_scratch) and (warmup_epochs > 0)
+    log_fn(
+        f"\n=== Training {model_name} ({epochs} epochs: "
+        f"{f'{warmup_epochs} warmup + fine-tuning' if use_warmup else 'full training'}) ==="
+    )
     torch.manual_seed(SEED)
-    model = build_model(model_name, num_classes=2, pretrained=True, dropout=0.3).to(device)
-    model.freeze_backbone()
+    model = build_model(model_name, num_classes=2, pretrained=(not is_scratch), dropout=0.3).to(device)
+
+    if use_warmup:
+        if hasattr(model, "freeze_backbone"):
+            model.freeze_backbone()
+        elif hasattr(model, "cnn_backbone"):
+            for p in model.cnn_backbone.parameters():
+                p.requires_grad = False
+        init_lr = 5e-4 if model_name == "cnn_transformer" else 1e-3
+    else:
+        init_lr = 1e-3
 
     criterion = nn.CrossEntropyLoss(weight=class_weights.to(device))
     optimizer = torch.optim.AdamW(
-        [p for p in model.parameters() if p.requires_grad], lr=1e-3, weight_decay=1e-4
+        [p for p in model.parameters() if p.requires_grad], lr=init_lr, weight_decay=1e-4
     )
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     use_amp = device.type == "cuda"
@@ -147,9 +161,13 @@ def train_one_model(
 
     for ep in range(1, epochs + 1):
         t0 = time.time()
-        if ep == warmup_epochs + 1:
+        if use_warmup and ep == warmup_epochs + 1:
             log_fn(f"  [Epoch {ep}] Unfreezing full backbone (lr=1e-4)")
-            model.unfreeze_all()
+            if hasattr(model, "unfreeze_all"):
+                model.unfreeze_all()
+            else:
+                for p in model.parameters():
+                    p.requires_grad = True
             optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4, weight_decay=1e-4)
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
                 optimizer, T_max=max(1, epochs - warmup_epochs)
@@ -237,6 +255,13 @@ def export_dual_head_onnx(model, model_name: str, out_path: str):
                 pooled = self.m.avgpool(feat)
                 logits = self.m.fc(torch.flatten(pooled, 1))
                 return logits, feat
+            elif self.name == "baseline_cnn":
+                feat = self.m.features(x)
+                pooled = self.m.gap(feat)
+                logits = self.m.classifier(torch.flatten(pooled, 1))
+                return logits, feat
+            elif self.name == "cnn_transformer":
+                return self.m(x, return_feature_maps=True)
             raise ValueError(f"Unsupported model: {self.name}")
 
     for stale in (out_path, out_path + ".data"):
@@ -260,10 +285,16 @@ def export_dual_head_onnx(model, model_name: str, out_path: str):
     )
     onnx.checker.check_model(onnx.load(out_path))
 
-    # Save classifier head weights & bias for pure-NumPy Grad-CAM
-    head = model.classifier if model_name == "efficientnet_b0" else model.fc
-    np.save(os.path.join(REPO_ROOT, "models", "classifier_weights.npy"), head.weight.detach().cpu().numpy())
-    np.save(os.path.join(REPO_ROOT, "models", "classifier_bias.npy"), head.bias.detach().cpu().numpy())
+    # Save classifier head weights & bias for pure-NumPy Grad-CAM (GAP models)
+    if model_name in ("efficientnet_b0", "baseline_cnn"):
+        head = model.classifier
+    elif model_name == "resnet50":
+        head = model.fc
+    else:
+        head = None
+    if head is not None:
+        np.save(os.path.join(REPO_ROOT, "models", "classifier_weights.npy"), head.weight.detach().cpu().numpy())
+        np.save(os.path.join(REPO_ROOT, "models", "classifier_bias.npy"), head.bias.detach().cpu().numpy())
 
     # Verify numerical parity (probabilities & logits)
     with torch.no_grad():
@@ -279,8 +310,15 @@ def export_dual_head_onnx(model, model_name: str, out_path: str):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--from-checkpoints", action="store_true", help="Skip training and load saved fold0 checkpoints")
+    parser.add_argument("--from-checkpoints", action="store_true", help="Reuse saved fold0 checkpoints when present")
+    parser.add_argument(
+        "--models",
+        type=str,
+        default="baseline_cnn,resnet50,efficientnet_b0,cnn_transformer",
+        help="Comma-separated list of models to train/evaluate",
+    )
     args = parser.parse_args()
+    model_list = [m.strip() for m in args.models.split(",") if m.strip()]
 
     out_dir = os.path.join(REPO_ROOT, "artifacts", "colab_eval")
     os.makedirs(out_dir, exist_ok=True)
@@ -342,7 +380,7 @@ def main():
     class_weights = torch.tensor([len(y_tr) / (2.0 * n0), len(y_tr) / (2.0 * n1)], dtype=torch.float32)
 
     candidates = {}
-    for m_name in ["resnet50", "efficientnet_b0"]:
+    for m_name in model_list:
         ckpt_path = os.path.join(REPO_ROOT, "checkpoints", f"{m_name}_fold0_best.pt")
         if args.from_checkpoints and os.path.exists(ckpt_path):
             log(f"\n=== Loading saved checkpoint: {ckpt_path} ===")
