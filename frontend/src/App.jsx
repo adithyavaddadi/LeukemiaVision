@@ -70,7 +70,6 @@ export default function App() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [batchProgress, setBatchProgress] = useState({ done: 0, total: 0 });
   const [inputMode, setInputMode] = useState('auto');
-  const [taskMode, setTaskMode] = useState('binary');
   const [error, setError] = useState(null);
 
   const [singleResult, setSingleResult] = useState(null);
@@ -195,7 +194,7 @@ export default function App() {
         const formData = new FormData();
         formData.append('file', processed);
 
-        const res = await fetch(`${API_BASE}/predict?mode=${encodeURIComponent(inputMode)}&task=${encodeURIComponent(taskMode)}`, {
+        const res = await fetch(`${API_BASE}/predict?mode=${encodeURIComponent(inputMode)}`, {
           method: 'POST',
           body: formData,
         });
@@ -229,7 +228,7 @@ export default function App() {
           const formData = new FormData();
           processedChunk.forEach((file) => formData.append('files', file));
 
-          const res = await fetch(`${API_BASE}/predict-batch?mode=${encodeURIComponent(inputMode)}&task=${encodeURIComponent(taskMode)}`, {
+          const res = await fetch(`${API_BASE}/predict-batch?mode=${encodeURIComponent(inputMode)}`, {
             method: 'POST',
             body: formData,
           });
@@ -317,9 +316,6 @@ export default function App() {
               batchProgress={batchProgress}
               inputMode={inputMode}
               setInputMode={setInputMode}
-              taskMode={taskMode}
-              setTaskMode={setTaskMode}
-              subtypesAvailable={Boolean(modelMeta?.subtypes_available)}
               onFilesSelected={handleFilesSelected}
               onClear={handleClear}
               onAnalyze={handleAnalyze}

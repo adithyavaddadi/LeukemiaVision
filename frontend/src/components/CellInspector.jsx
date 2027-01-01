@@ -53,33 +53,17 @@ export default function CellInspector({
           <span style={{ color: '#38bdf8', fontWeight: 600 }}>{cell.fab_staging?.risk_tier}</span>
         </p>
 
-        {/* Probability Bar (4-class subtypes or 2-class binary) */}
-        {cell.subtype_probabilities ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', marginBottom: '14px' }}>
-            {Object.entries(cell.subtype_probabilities).map(([lbl, prob]) => (
-              <div key={lbl} style={{ background: 'rgba(15, 23, 42, 0.7)', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>
-                  <span style={{ color: lbl === 'Benign' ? '#6ee7b7' : '#fda4af' }}>{lbl}</span>
-                  <span>{(prob * 100).toFixed(1)}%</span>
-                </div>
-                <div style={{ height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden' }}>
-                  <div style={{ width: `${prob * 100}%`, height: '100%', background: lbl === 'Benign' ? '#10b981' : '#f43f5e' }} />
-                </div>
-              </div>
-            ))}
+        {/* Probability Bar */}
+        <div style={{ marginBottom: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>
+            <span style={{ color: '#fda4af' }}>ALL Pattern: {(cell.probabilities.ALL_malignant * 100).toFixed(1)}%</span>
+            <span style={{ color: '#6ee7b7' }}>HEM Normal: {(cell.probabilities.HEM_benign * 100).toFixed(1)}%</span>
           </div>
-        ) : (
-          <div style={{ marginBottom: '14px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>
-              <span style={{ color: '#fda4af' }}>ALL Pattern: {(cell.probabilities.ALL_malignant * 100).toFixed(1)}%</span>
-              <span style={{ color: '#6ee7b7' }}>HEM Normal: {(cell.probabilities.HEM_benign * 100).toFixed(1)}%</span>
-            </div>
-            <div style={{ height: '10px', background: 'rgba(255,255,255,0.1)', borderRadius: '5px', overflow: 'hidden', display: 'flex' }}>
-              <div style={{ width: `${cell.probabilities.ALL_malignant * 100}%`, background: 'linear-gradient(90deg, #f43f5e, #fb7185)', transition: 'width 0.4s ease' }} />
-              <div style={{ width: `${cell.probabilities.HEM_benign * 100}%`, background: 'linear-gradient(90deg, #34d399, #10b981)', transition: 'width 0.4s ease' }} />
-            </div>
+          <div style={{ height: '10px', background: 'rgba(255,255,255,0.1)', borderRadius: '5px', overflow: 'hidden', display: 'flex' }}>
+            <div style={{ width: `${cell.probabilities.ALL_malignant * 100}%`, background: 'linear-gradient(90deg, #f43f5e, #fb7185)', transition: 'width 0.4s ease' }} />
+            <div style={{ width: `${cell.probabilities.HEM_benign * 100}%`, background: 'linear-gradient(90deg, #34d399, #10b981)', transition: 'width 0.4s ease' }} />
           </div>
-        )}
+        </div>
 
         {/* 3 Heuristic Morphology Descriptors */}
         <div className="metrics-grid-3" style={{ background: 'rgba(15, 23, 42, 0.6)', padding: '12px', borderRadius: '10px', fontSize: '11px' }}>

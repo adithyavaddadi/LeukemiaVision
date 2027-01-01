@@ -89,26 +89,6 @@ if os.path.exists(METADATA_PATH):
     except Exception as e:
         print(f"[STARTUP] Failed to load metadata: {e}")
 
-# Optional 4-class B-ALL subtype model (Benign, Early Pre-B, Pre-B, Pro-B)
-SUBTYPES_MODEL_PATH = os.path.join(MODEL_DIR, "subtypes.onnx")
-SUBTYPES_META_PATH = os.path.join(MODEL_DIR, "subtypes_metadata.json")
-subtypes_session = None
-subtypes_input_name = None
-subtypes_metadata = {}
-if os.path.exists(SUBTYPES_MODEL_PATH):
-    try:
-        subtypes_session = ort.InferenceSession(SUBTYPES_MODEL_PATH, providers=["CPUExecutionProvider"])
-        subtypes_input_name = subtypes_session.get_inputs()[0].name
-        print(f"[STARTUP] Loaded 4-class subtype model: {SUBTYPES_MODEL_PATH}")
-    except Exception as e:
-        print(f"[STARTUP] Failed to load 4-class subtype model: {e}")
-if os.path.exists(SUBTYPES_META_PATH):
-    try:
-        with open(SUBTYPES_META_PATH, "r", encoding="utf-8") as f:
-            subtypes_metadata = json.load(f)
-    except Exception:
-        pass
-
 
 def get_temperature() -> float:
     t = model_metadata.get("temperature", 1.0)
@@ -443,8 +423,6 @@ def model_info():
         "test_metrics_frozen_threshold": model_metadata.get("test_metrics_frozen_threshold"),
         "calibration": model_metadata.get("calibration"),
         "all_models_summary": model_metadata.get("all_models_summary"),
-        "subtypes_available": subtypes_session is not None,
-        "subtypes_metadata": subtypes_metadata or None,
         "limitations": [
             "Binary classification only (ALL vs HEM); does not distinguish FAB L1/L2/L3 or AML.",
             "Trained and evaluated exclusively on C-NMC 2019 single-cell crops; external validation NOT performed.",
@@ -456,71 +434,7 @@ def model_info():
     }
 
 
-def process_single_pil_image(pil_img: Image.Image, filename: str = "cell.png", task: str = "binary") -> dict:
-    if task == "subtypes":
-        if subtypes_session is None:
-            raise HTTPException(
-                status_code=503,
-                detail="4-class subtype model (models/subtypes.onnx) is not installed yet. Run scripts/train_colab_subtypes.py in Colab.",
-            )
-        w, h = pil_img.size
-        batch_np = preprocess_image(pil_img)
-        outputs = subtypes_session.run(None, {subtypes_input_name: batch_np})
-        logits = outputs[0]
-        feat_map = outputs[1] if len(outputs) > 1 else None
-        probs = softmax_np(logits)
-        class_names = subtypes_metadata.get("class_names", ["Benign", "Early Pre-B", "Pre-B", "Pro-B"])
-        pred_idx = int(np.argmax(probs[0]))
-        pred_name = class_names[pred_idx] if pred_idx < len(class_names) else f"Class_{pred_idx}"
-        conf = float(probs[0, pred_idx])
-        benign_prob = float(probs[0, 0])
-        all_prob = float(1.0 - benign_prob)
-        is_benign = pred_idx == 0
-
-        morphology = extract_morphology_metrics(pil_img)
-        cam_data = generate_neural_gradcam(pil_img, feat_map, None, class_idx=pred_idx, alpha=0.45)
-
-        thumb = pil_img.copy()
-        thumb.thumbnail((120, 120))
-        thumb_buf = io.BytesIO()
-        thumb.save(thumb_buf, format="JPEG", quality=80)
-        thumb_b64 = f"data:image/jpeg;base64,{base64.b64encode(thumb_buf.getvalue()).decode('utf-8')}"
-
-        return {
-            "task": "subtypes",
-            "filename": sanitize_filename(filename),
-            "prediction": pred_name,
-            "class": pred_name,
-            "predicted_class": f"{pred_name} (B-ALL Subtype)" if not is_benign else "Benign (Normal)",
-            "predicted_subtype": pred_name,
-            "probability": round(conf, 4),
-            "raw_probability": round(conf, 4),
-            "confidence": round(conf, 4),
-            "confidence_level": "High" if conf >= 0.85 else "Moderate" if conf >= 0.60 else "Low",
-            "review_state": f"{pred_name} pattern detected",
-            "review_required": conf < 0.60,
-            "alert_type": "success" if is_benign else ("warning" if conf < 0.60 else "danger"),
-            "temperature_applied": 1.0,
-            "probabilities": {
-                "ALL_malignant": round(all_prob, 4),
-                "HEM_benign": round(benign_prob, 4),
-            },
-            "subtype_probabilities": {
-                class_names[i]: round(float(probs[0, i]), 4) for i in range(min(len(class_names), probs.shape[1]))
-            },
-            "fab_staging": {
-                "stage": pred_name,
-                "subclassification": f"4-class B-ALL maturation classifier ({subtypes_metadata.get('dataset', 'Taleqani Hospital')})",
-                "risk_tier": "Lower screening probability" if is_benign else "Elevated B-ALL subtype probability — review recommended",
-            },
-            "morphology_metrics": morphology,
-            "gradcam_available": cam_data is not None,
-            "explainability": cam_data,
-            "thumbnail_b64": thumb_b64,
-            "image_metadata": {"width": w, "height": h},
-            "disclaimer": MEDICAL_DISCLAIMER,
-        }
-
+def process_single_pil_image(pil_img: Image.Image, filename: str = "cell.png") -> dict:
     if session is None:
         raise HTTPException(
             status_code=503,
@@ -675,7 +589,6 @@ def _count_tier(c_res: dict) -> str:
 async def predict(
     file: UploadFile = File(...),
     mode: str = Query("auto", description="auto | single_cell | widefield"),
-    task: str = Query("binary", description="binary | subtypes"),
 ):
     start_time = time.time()
     safe_name = sanitize_filename(file.filename or "cell.png")
@@ -690,7 +603,7 @@ async def predict(
             blasts_count, normal_count, indet_count = 0, 0, 0
             truncated_cells = max(0, len(segmented_cells) - MAX_WIDEFIELD_CELLS)
             for idx, item in enumerate(segmented_cells[:MAX_WIDEFIELD_CELLS]):
-                c_res = process_single_pil_image(item["crop"], filename=f"smear_cell_{idx+1}.png", task=task)
+                c_res = process_single_pil_image(item["crop"], filename=f"smear_cell_{idx+1}.png")
                 p_all = c_res["probabilities"]["ALL_malignant"]
                 tier = _count_tier(c_res)
                 if tier == "blast":
@@ -756,7 +669,7 @@ async def predict(
                 "disclaimer": MEDICAL_DISCLAIMER,
             }
 
-    res = process_single_pil_image(pil_img, filename=safe_name, task=task)
+    res = process_single_pil_image(pil_img, filename=safe_name)
     elapsed_ms = round((time.time() - start_time) * 1000, 1)
     res["is_widefield_smear"] = False
     res["inference_time_ms"] = elapsed_ms
@@ -776,7 +689,6 @@ async def predict_batch(
     batch_date: str = Query(None),
     patient_id: str = Query("Batch-01"),
     mode: str = Query("auto", description="auto | single_cell | widefield"),
-    task: str = Query("binary", description="binary | subtypes"),
 ):
     start_time = time.time()
     if not files:
@@ -797,7 +709,7 @@ async def predict_batch(
                 crops = auto_segment_smear(pil_img)
                 if len(crops) >= 2:
                     for idx, sc in enumerate(crops[:MAX_WIDEFIELD_BATCH_CELLS]):
-                        c_res = process_single_pil_image(sc["crop"], filename=f"{safe_name}_cell_{idx+1}.png", task=task)
+                        c_res = process_single_pil_image(sc["crop"], filename=f"{safe_name}_cell_{idx+1}.png")
                         c_res["bbox"] = sc["bbox"]
                         cell_results.append(c_res)
                         tier = _count_tier(c_res)
@@ -808,7 +720,7 @@ async def predict_batch(
                         else:
                             indet_count += 1
                     continue
-            c_res = process_single_pil_image(pil_img, filename=safe_name, task=task)
+            c_res = process_single_pil_image(pil_img, filename=safe_name)
             cell_results.append(c_res)
             tier = _count_tier(c_res)
             if tier == "blast":
