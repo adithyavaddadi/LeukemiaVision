@@ -31,46 +31,45 @@ export default function UploadStation({
         <span style={{ fontSize: '11px', color: '#38bdf8', fontWeight: 600 }}>C-NMC 2019</span>
       </div>
 
-      {/* Classifier Task Switcher */}
-      <div style={{ display: 'flex', gap: '4px', background: 'rgba(0,0,0,0.35)', padding: '4px', borderRadius: '8px', marginBottom: '8px' }}>
-        <button
-          type="button"
-          onClick={() => setTaskMode('binary')}
-          style={{
-            flex: 1,
-            padding: '6px 8px',
-            fontSize: '11px',
-            fontWeight: 600,
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            background: taskMode === 'binary' ? '#0f766e' : 'transparent',
-            color: taskMode === 'binary' ? '#ffffff' : '#94a3b8',
-          }}
-        >
-          ALL vs HEM (2-Class)
-        </button>
-        <button
-          type="button"
-          disabled={!subtypesAvailable}
-          title={subtypesAvailable ? '4-Class B-ALL Subtypes' : 'Run scripts/train_colab_subtypes.py in Colab to enable'}
-          onClick={() => subtypesAvailable && setTaskMode('subtypes')}
-          style={{
-            flex: 1,
-            padding: '6px 8px',
-            fontSize: '11px',
-            fontWeight: 600,
-            borderRadius: '6px',
-            border: 'none',
-            cursor: subtypesAvailable ? 'pointer' : 'not-allowed',
-            opacity: subtypesAvailable ? 1 : 0.45,
-            background: taskMode === 'subtypes' ? '#0f766e' : 'transparent',
-            color: taskMode === 'subtypes' ? '#ffffff' : '#94a3b8',
-          }}
-        >
-          Subtypes {subtypesAvailable ? '(4-Class)' : '(Colab)'}
-        </button>
-      </div>
+      {/* Classifier Task Switcher (only rendered when 4-class subtype model is deployed) */}
+      {subtypesAvailable && (
+        <div style={{ display: 'flex', gap: '4px', background: 'rgba(0,0,0,0.35)', padding: '4px', borderRadius: '8px', marginBottom: '8px' }}>
+          <button
+            type="button"
+            onClick={() => setTaskMode('binary')}
+            style={{
+              flex: 1,
+              padding: '6px 8px',
+              fontSize: '11px',
+              fontWeight: 600,
+              borderRadius: '6px',
+              border: 'none',
+              cursor: 'pointer',
+              background: taskMode === 'binary' ? '#0f766e' : 'transparent',
+              color: taskMode === 'binary' ? '#ffffff' : '#94a3b8',
+            }}
+          >
+            Screening (ALL / HEM)
+          </button>
+          <button
+            type="button"
+            onClick={() => setTaskMode('subtypes')}
+            style={{
+              flex: 1,
+              padding: '6px 8px',
+              fontSize: '11px',
+              fontWeight: 600,
+              borderRadius: '6px',
+              border: 'none',
+              cursor: 'pointer',
+              background: taskMode === 'subtypes' ? '#0f766e' : 'transparent',
+              color: taskMode === 'subtypes' ? '#ffffff' : '#94a3b8',
+            }}
+          >
+            B-ALL Subtypes
+          </button>
+        </div>
+      )}
 
       {/* Input Mode Selector */}
       <div style={{ display: 'flex', gap: '4px', background: 'rgba(0,0,0,0.35)', padding: '4px', borderRadius: '8px', marginBottom: '12px' }}>
